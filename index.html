@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MiniGame EthOS</title>
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      background: #87ceeb;
+      font-family: Arial, sans-serif;
+    }
+    canvas {
+      display: block;
+      margin: auto;
+      background: linear-gradient(to top, #87ceeb, #e0f7ff);
+    }
+    #ui, #gameOverScreen {
+      position: absolute;
+      top: 40%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      text-align: center;
+    }
+    button {
+      font-size: 20px;
+      padding: 10px 20px;
+      margin-top: 20px;
+      cursor: pointer;
+    }
+    #score, #lives, #timer, #level {
+      position: absolute;
+      font-size: 20px;
+      font-weight: bold;
+    }
+    #score { top: 10px; left: 10px; }
+    #timer { top: 10px; left: 50%; transform: translateX(-50%); }
+    #lives { top: 10px; right: 10px; color: red; font-size: 24px; }
+    #level { bottom: 10px; left: 10px; }
+  </style>
+</head>
+<body>
+<div id="score">Score: 0</div>
+<div id="timer">Time: 60</div>
+<div id="lives">❤️❤️❤️</div>
+<div id="level">Level: 1</div>
+
+<!-- layar awal -->
+<div id="ui">
+  <h1>MiniGame EthOS</h1>
+  <button id="startBtn">Start Game</button>
+</div>
+
+<!-- layar game over -->
+<div id="gameOverScreen" style="display:none;">
+  <h1>💥 Game Over!</h1>
+  <p id="finalScore"></p>
+  <button id="restartBtn">Restart</button>
+</div>
+
+<canvas id="gameCanvas" width="400" height="600"></canvas>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+const ui = document.getElementById("ui");
+const scoreDisplay = document.getElementById("score");
+const livesDisplay = document.getElementById("lives");
+const timerDisplay = document.getElementById("timer");
+const levelDisplay = document.getElementById("level");
+const startBtn = document.getElementById("startBtn");
+const gameOverScreen = document.getElementById("gameOverScreen");
+const finalScore = document.getElementById("finalScore");
+const restartBtn = document.getElementById("restartBtn");
+
+let gameRunning = false;
+let player = { x: 180, y: 500, width: 50, height: 50 };
+let items = [];
+let bombs = [];
+let bonuses = [];
+let score = 0;
+let lives = 3;
+let timeLeft = 60;
+let timerInterval;
+let bombSpeed = 5;
+let level = 1;
+
+// gambar
+const playerImg = new Image();
+playerImg.src = "https://cdn-icons-png.flaticon.com/512/147/147144.png";
+
+const itemImg = new Image();
+itemImg.src = "EthOS.png"; // collectible
+
+const bombImg = new Image();
+bombImg.src = "https://cdn-icons-png.flaticon.com/512/808/808412.png"; // rintangan
+
+const sunImg = new Image();
+sunImg.src = "https://cdn-icons-png.flaticon.com/512/869/869869.png"; // background
+
+const heartImg = new Image();
+heartImg.src = "https://cdn-icons-png.flaticon.com/512/833/833472.png"; // bonus nyawa ❤️
+
+const clockImg = new Image();
+clockImg.src = "https://cdn-icons-png.flaticon.com/512/992/992700.png"; // bonus waktu ⏰
+
+// musik & sound
+const bgMusic = new Audio("https://cdn.pixabay.com/download/audio/2022/03/15/audio_f8c928c6f7.mp3?filename=gaming-music-112191.mp3");
+bgMusic.loop = true;
+bgMusic.volume = 0.3;
+
+const collectSound = new Audio("https://cdn.pixabay.com/download/audio/2021/08/09/audio_9d65e4f2f7.mp3?filename=coin-pickup-871.mp3");
+const boomSound = new Audio("https://cdn.pixabay.com/download/audio/2022/03/15/audio_7072d2d8ef.mp3?filename=explosion-109807.mp3");
+const bonusSound = new Audio("https://cdn.pixabay.com/download/audio/2022/03/15/audio_0975e3088f.mp3?filename=collect-111444.mp3");
+
+// kontrol player
+document.addEventListener("keydown", (e) => {
+  if (!gameRunning) return;
+  if (e.key === "ArrowLeft" && player.x > 0) player.x -= 40;
+  if (e.key === "ArrowRight" && player.x < canvas.width - player.width) player.x += 40;
+});
+
+function spawnItem() {
+  const x = Math.floor(Math.random() * (canvas.width - 40));
+  items.push({ x: x, y: -40, width: 40, height: 40 });
+}
+
+function spawnBomb() {
+  const x = Math.floor(Math.random() * (canvas.width - 40));
+  bombs.push({ x: x, y: -40, width: 40, height: 40 });
+}
+
+function spawnBonus() {
+  if (Math.random() < 0.5) return;
+  const x = Math.floor(Math.random() * (canvas.width - 40));
+  const type = Math.random() < 0.5 ? "heart" : "clock";
+  bonuses.push({ x: x, y: -40, width: 40, height: 40, type: type });
+}
+
+function updateLevel() {
+  if (score >= 20) { level = 3; bombSpeed = 9; }
+  else if (score >= 10) { level = 2; bombSpeed = 7; }
+  else { level = 1; bombSpeed = 5; }
+  levelDisplay.innerText = "Level: " + level;
+}
+
+function update() {
+  updateLevel();
+
+  // items
+  for (let i = 0; i < items.length; i++) {
+    items[i].y += 4;
+    if (items[i].x < player.x + player.width &&
+        items[i].x + items[i].width > player.x &&
+        items[i].y < player.y + player.height &&
+        items[i].y + items[i].height > player.y) {
+      items.splice(i, 1);
+      score++;
+      scoreDisplay.innerText = "Score: " + score;
+      collectSound.play();
+    }
+  }
+  items = items.filter((item) => item.y < canvas.height);
+
+  // bombs
+  for (let i = 0; i < bombs.length; i++) {
+    bombs[i].y += bombSpeed;
+    if (bombs[i].x < player.x + player.width &&
+        bombs[i].x + bombs[i].width > player.x &&
+        bombs[i].y < player.y + player.height &&
+        bombs[i].y + bombs[i].height > player.y) {
+      bombs.splice(i, 1);
+      lives--;
+      updateLives();
+      boomSound.play();
+      if (lives <= 0) {
+        gameOver();
+      }
+    }
+  }
+  bombs = bombs.filter((bomb) => bomb.y < canvas.height);
+
+  // bonus
+  for (let i = 0; i < bonuses.length; i++) {
+    bonuses[i].y += 4;
+    if (bonuses[i].x < player.x + player.width &&
+        bonuses[i].x + bonuses[i].width > player.x &&
+        bonuses[i].y < player.y + player.height &&
+        bonuses[i].y + bonuses[i].height > player.y) {
+      if (bonuses[i].type === "heart" && lives < 3) {
+        lives++;
+        updateLives();
+      } else if (bonuses[i].type === "clock") {
+        timeLeft += 10;
+        timerDisplay.innerText = "Time: " + timeLeft;
+      }
+      bonuses.splice(i, 1);
+      bonusSound.play();
+    }
+  }
+  bonuses = bonuses.filter((b) => b.y < canvas.height);
+
+  if (timeLeft <= 0) gameOver();
+}
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(sunImg, canvas.width - 100, 20, 80, 80);
+  ctx.drawImage(playerImg, player.x, player.y, player.width, player.height);
+  items.forEach((item) => ctx.drawImage(itemImg, item.x, item.y, item.width, item.height));
+  bombs.forEach((bomb) => ctx.drawImage(bombImg, bomb.x, bomb.y, bomb.width, bomb.height));
+  bonuses.forEach((bonus) => {
+    if (bonus.type === "heart") ctx.drawImage(heartImg, bonus.x, bonus.y, bonus.width, bonus.height);
+    else ctx.drawImage(clockImg, bonus.x, bonus.y, bonus.width, bonus.height);
+  });
+}
+
+function gameLoop() {
+  if (gameRunning) {
+    update();
+    draw();
+  }
+  requestAnimationFrame(gameLoop);
+}
+
+function updateLives() {
+  livesDisplay.innerText = "❤️".repeat(lives);
+}
+
+function startTimer() {
+  timerInterval = setInterval(() => {
+    timeLeft--;
+    timerDisplay.innerText = "Time: " + timeLeft;
+    if (timeLeft <= 0) {
+      clearInterval(timerInterval);
+      gameOver();
+    }
+  }, 1000);
+}
+
+function gameOver() {
+  gameRunning = false;
+  bgMusic.pause();
+  clearInterval(timerInterval);
+  finalScore.innerText = "Skor kamu: " + score + " (Level " + level + ")";
+  gameOverScreen.style.display = "block";
+}
+
+startBtn.addEventListener("click", () => {
+  ui.style.display = "none";
+  gameOverScreen.style.display = "none";
+  gameRunning = true;
+  score = 0;
+  lives = 3;
+  level = 1;
+  timeLeft = 60;
+  scoreDisplay.innerText = "Score: " + score;
+  updateLives();
+  timerDisplay.innerText = "Time: " + timeLeft;
+  levelDisplay.innerText = "Level: " + level;
+  items = [];
+  bombs = [];
+  bonuses = [];
+  bgMusic.currentTime = 0;
+  bgMusic.play().catch(()=>{ alert("Klik layar untuk mulai musik 🎵"); });
+  setInterval(spawnItem, 2000);
+  setInterval(spawnBomb, 3000);
+  setInterval(spawnBonus, 7000);
+  startTimer();
+});
+
+restartBtn.addEventListener("click", () => {
+  gameOverScreen.style.display = "none";
+  gameRunning = true;
+  score = 0;
+  lives = 3;
+  level = 1;
+  timeLeft = 60;
+  scoreDisplay.innerText = "Score: " + score;
+  updateLives();
+  timerDisplay.innerText = "Time: " + timeLeft;
+  levelDisplay.innerText = "Level: " + level;
+  items = [];
+  bombs = [];
+  bonuses = [];
+  bgMusic.currentTime = 0;
+  bgMusic.play().catch(()=>{});
+  setInterval(spawnItem, 2000);
+  setInterval(spawnBomb, 3000);
+  setInterval(spawnBonus, 7000);
+  startTimer();
+});
+
+gameLoop();
+</script>
+</body>
+</html>
